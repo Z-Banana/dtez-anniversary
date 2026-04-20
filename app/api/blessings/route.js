@@ -1,9 +1,32 @@
 import { NextResponse } from 'next/server';
-import turso, { initDatabase } from '@/lib/db';
+import { createClient } from '@libsql/client';
+
+// 直接创建客户端，不使用 initDatabase 的延迟
+const turso = createClient({
+  url: process.env.TURSO_DATABASE_URL,
+  authToken: process.env.TURSO_AUTH_TOKEN,
+});
+
+// 确保表存在
+async function ensureTable() {
+  try {
+    await turso.execute(`
+      CREATE TABLE IF NOT EXISTS blessings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        nickname TEXT NOT NULL,
+        message TEXT NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+  } catch (error) {
+    console.error('创建表失败:', error);
+    throw error;
+  }
+}
 
 export async function GET() {
   try {
-    await initDatabase();
+    await ensureTable();
     const result = await turso.execute(`
       SELECT id, nickname, message, created_at 
       FROM blessings 
@@ -13,7 +36,7 @@ export async function GET() {
     return NextResponse.json(result.rows);
   } catch (error) {
     console.error('获取祝福失败:', error);
-    return NextResponse.json({ error: '获取祝福失败' }, { status: 500 });
+    return NextResponse.json({ error: '获取祝福失败: ' + error.message }, { status: 500 });
   }
 }
 
@@ -28,7 +51,7 @@ export async function POST(request) {
       return NextResponse.json({ error: '昵称不超过20字，祝福不超过200字' }, { status: 400 });
     }
 
-    await initDatabase();
+    await ensureTable();
     const result = await turso.execute({
       sql: 'INSERT INTO blessings (nickname, message) VALUES (?, ?)',
       args: [nickname.trim(), message.trim()]
@@ -37,6 +60,6 @@ export async function POST(request) {
     return NextResponse.json({ success: true, id: result.lastInsertRowid });
   } catch (error) {
     console.error('提交祝福失败:', error);
-    return NextResponse.json({ error: '提交祝福失败' }, { status: 500 });
+    return NextResponse.json({ error: '提交祝福失败: ' + error.message }, { status: 500 });
   }
 }
